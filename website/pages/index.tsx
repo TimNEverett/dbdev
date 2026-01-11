@@ -127,6 +127,12 @@ select dbdev.install('olirice-index_advisor');
             {data?.map((pkg: any) => (
               <PackageCard key={pkg.id} pkg={pkg} />
             ))}
+            <Link
+              href="/extensions"
+              className="col-span-4 flex items-center justify-center rounded-lg px-6 py-5 transition duration-300 hover:shadow-md border border-gray-200 border-dashed text-muted-foreground hover:text-foreground hover:border-gray-300 dark:border-slate-700 dark:hover:border-slate-600"
+            >
+              Browse all packages →
+            </Link>
           </div>
         </div>
       </div>

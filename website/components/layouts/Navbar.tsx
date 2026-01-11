@@ -105,6 +105,9 @@ const Navbar = () => {
 
         <div className="flex items-center justify-end gap-2 sm:gap-6 sm:min-w-[160px]">
           <div className="flex items-center ml-1 sm:ml-4">
+            <Button variant="link" asChild className="hidden md:block">
+              <Link href="/extensions">Browse</Link>
+            </Button>
             <Button variant="link" asChild>
               <Link href="https://supabase.github.io/dbdev/" target="blank">
                 Docs
