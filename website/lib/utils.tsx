@@ -54,3 +54,24 @@ export function useDebounce<T>(value: T, delay: number = 500): T {
 export function pluralize(count: number, singular: string, plural?: string) {
   return count === 1 ? singular : plural || singular + 's'
 }
+
+export function useIntersectionObserver(ref: React.RefObject<Element>, options?: IntersectionObserverInit) {
+  const [isIntersecting, setIsIntersecting] = useState(false)
+
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+
+    const observer = new IntersectionObserver(([entry]) => {
+      setIsIntersecting(entry.isIntersecting)
+    }, options)
+
+    observer.observe(element)
+
+    return () => {
+      observer.disconnect()
+    }
+  }, [ref, options])
+
+  return isIntersecting
+}

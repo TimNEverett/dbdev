@@ -1,9 +1,9 @@
-import { ChevronDownIcon } from '@heroicons/react/20/solid'
+import { ArrowUpIcon, ChevronDownIcon } from '@heroicons/react/20/solid'
 import { QueryClient, dehydrate } from '@tanstack/react-query'
 import { GetServerSideProps } from 'next'
 import Head from 'next/head'
 import { useRouter } from 'next/router'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Layout from '~/components/layouts/Layout'
 import PackageCard from '~/components/packages/PackageCard'
 import { Button } from '~/components/ui/button'
@@ -16,13 +16,13 @@ import {
 import { Input } from '~/components/ui/input'
 import Spinner from '~/components/ui/spinner'
 import {
-  prefetchAllPackages,
-  SortOption,
-  useAllPackagesQuery,
-} from '~/data/packages/all-packages-query'
+  prefetchAllPackagesInfinite,
+  useAllPackagesInfiniteQuery,
+} from '~/data/packages/all-packages-infinite-query'
+import { SortOption } from '~/data/packages/all-packages-query'
 import { DEFAULT_PAGE_SIZE } from '~/data/utils'
 import { NextPageWithLayout } from '~/lib/types'
-import { useDebounce } from '~/lib/utils'
+import { useDebounce, useIntersectionObserver } from '~/lib/utils'
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: 'popular', label: 'Most Popular' },
@@ -35,7 +35,6 @@ const ExtensionsPage: NextPageWithLayout = () => {
   const router = useRouter()
 
   // Read state from URL query params
-  const page = parseInt(router.query.page as string) || 0
   const sort = (router.query.sort as SortOption) || 'popular'
   const searchQuery = (router.query.search as string) || ''
 
@@ -43,16 +42,34 @@ const ExtensionsPage: NextPageWithLayout = () => {
   const [searchInput, setSearchInput] = useState(searchQuery)
   const debouncedSearch = useDebounce(searchInput, 300)
 
+  // Intersection observer ref for infinite scroll
+  const loadMoreRef = useRef<HTMLDivElement>(null)
+  const isIntersecting = useIntersectionObserver(loadMoreRef, {
+    rootMargin: '200px',
+  })
+
+  // Show back to top button on mobile when scrolled down
+  const [showBackToTop, setShowBackToTop] = useState(false)
+
+  useEffect(() => {
+    const handleScroll = () => {
+      setShowBackToTop(window.scrollY > 400)
+    }
+
+    window.addEventListener('scroll', handleScroll)
+    return () => window.removeEventListener('scroll', handleScroll)
+  }, [])
+
+  const scrollToTop = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   const updateQueryParams = useCallback(
-    (params: Partial<{ page: number; sort: SortOption; search: string }>) => {
+    (params: Partial<{ sort: SortOption; search: string }>) => {
       const newQuery = { ...router.query }
 
       Object.entries(params).forEach(([key, value]) => {
-        if (
-          value === undefined ||
-          value === '' ||
-          (key === 'page' && value === 0)
-        ) {
+        if (value === undefined || value === '') {
           delete newQuery[key]
         } else {
           newQuery[key] = String(value)
@@ -69,7 +86,7 @@ const ExtensionsPage: NextPageWithLayout = () => {
   // Sync URL search param when input changes (after debounce)
   useEffect(() => {
     if (debouncedSearch !== searchQuery) {
-      updateQueryParams({ search: debouncedSearch || undefined, page: 0 })
+      updateQueryParams({ search: debouncedSearch || undefined })
     }
   }, [debouncedSearch, searchQuery, updateQueryParams])
 
@@ -78,31 +95,36 @@ const ExtensionsPage: NextPageWithLayout = () => {
     setSearchInput(searchQuery)
   }, [searchQuery])
 
-  const { data, isLoading, isError } = useAllPackagesQuery({
-    page,
+  const {
+    data,
+    isLoading,
+    isError,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+  } = useAllPackagesInfiniteQuery({
     pageSize: DEFAULT_PAGE_SIZE,
     sort,
     search: debouncedSearch,
   })
 
-  const packages = data?.data ?? []
-  const totalCount = data?.count ?? 0
-  const totalPages = Math.ceil(totalCount / DEFAULT_PAGE_SIZE)
+  // Auto-fetch when scroll sentinel is visible and more pages exist
+  useEffect(() => {
+    if (isIntersecting && hasNextPage && !isFetchingNextPage) {
+      fetchNextPage()
+    }
+  }, [isIntersecting, hasNextPage, isFetchingNextPage, fetchNextPage])
+
+  // Flatten all pages into single array
+  const packages = data?.pages.flatMap((page) => page.data) ?? []
+  const totalCount = data?.pages?.[0]?.count ?? 0
 
   const handleSortChange = (newSort: SortOption) => {
-    updateQueryParams({ sort: newSort, page: 0 })
-  }
-
-  const handlePageChange = (newPage: number) => {
-    updateQueryParams({ page: newPage })
+    updateQueryParams({ sort: newSort })
   }
 
   const currentSortLabel =
     SORT_OPTIONS.find((opt) => opt.value === sort)?.label ?? 'Most Popular'
-
-  // Calculate pagination display
-  const from = page * DEFAULT_PAGE_SIZE + 1
-  const to = Math.min((page + 1) * DEFAULT_PAGE_SIZE, totalCount)
 
   return (
     <>
@@ -188,29 +210,17 @@ const ExtensionsPage: NextPageWithLayout = () => {
                 ))}
               </div>
 
-              {/* Pagination */}
-              {totalPages > 1 && (
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6">
+              {/* Infinite scroll sentinel and status */}
+              {packages.length > 0 && (
+                <div className="flex flex-col items-center gap-4 pt-6">
                   <p className="text-sm text-muted-foreground">
-                    Showing {from}-{to} of {totalCount} extensions
+                    Showing {packages.length} of {totalCount} extensions
                   </p>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handlePageChange(page - 1)}
-                      disabled={page === 0}
-                    >
-                      Previous
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handlePageChange(page + 1)}
-                      disabled={page >= totalPages - 1}
-                    >
-                      Next
-                    </Button>
+                  <div
+                    ref={loadMoreRef}
+                    className="flex items-center justify-center h-8"
+                  >
+                    {isFetchingNextPage && <Spinner size="sm" />}
                   </div>
                 </div>
               )}
@@ -218,6 +228,17 @@ const ExtensionsPage: NextPageWithLayout = () => {
           )}
         </div>
       </div>
+
+      {/* Back to top button */}
+      {showBackToTop && (
+        <button
+          onClick={scrollToTop}
+          className="fixed bottom-6 right-6 p-3 bg-primary text-primary-foreground rounded-full shadow-lg hover:bg-primary/90 transition-colors"
+          aria-label="Back to top"
+        >
+          <ArrowUpIcon className="h-5 w-5" />
+        </button>
+      )}
     </>
   )
 }
@@ -230,13 +251,11 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
   const queryClient = new QueryClient()
 
   // Parse query params from URL
-  const page = parseInt(context.query.page as string) || 0
   const sort = (context.query.sort as SortOption) || 'popular'
   const search = (context.query.search as string) || ''
 
   try {
-    await prefetchAllPackages(queryClient, {
-      page,
+    await prefetchAllPackagesInfinite(queryClient, {
       pageSize: DEFAULT_PAGE_SIZE,
       sort,
       search,
@@ -245,9 +264,26 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
     // Continue without prefetched data - client will fetch
   }
 
+  // Fix undefined pageParams for infinite queries
+  const dehydratedState = dehydrate(queryClient)
+  for (const query of dehydratedState.queries) {
+    if (
+      'state' in query &&
+      query.state.data &&
+      typeof query.state.data === 'object' &&
+      'pageParams' in query.state.data &&
+      Array.isArray(query.state.data.pageParams)
+    ) {
+      // Replace undefined with null in pageParams
+      query.state.data.pageParams = query.state.data.pageParams.map((p: unknown) =>
+        p === undefined ? null : p
+      )
+    }
+  }
+
   return {
     props: {
-      dehydratedState: dehydrate(queryClient),
+      dehydratedState,
     },
   }
 }
