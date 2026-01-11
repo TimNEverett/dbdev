@@ -5,7 +5,7 @@ import { Package } from './package-query'
 import { DEFAULT_PAGE_SIZE, getPagination } from '../utils'
 import { parseSearchQuery } from './packages-search-query'
 
-export type SortOption = 'popular' | 'newest' | 'oldest' | 'updated'
+export type SortOption = 'popular' | 'newest' | 'oldest'
 
 export type AllPackagesVariables = {
   page?: number
@@ -105,52 +105,6 @@ export async function getAllPackages(
     }
   }
 
-  if (sort === 'updated') {
-    // For "recently updated", we need to get the latest version created_at per package
-    // First get all packages with their latest version update time
-    let query = supabase
-      .from('packages')
-      .select(`${SELECTED_COLUMNS.join(',')}, package_versions(created_at)`, {
-        count: 'exact',
-      })
-      .order('created_at', {
-        referencedTable: 'package_versions',
-        ascending: false,
-      })
-
-    if (signal) {
-      query = query.abortSignal(signal)
-    }
-
-    const { data, error, count } = await query
-
-    if (error) {
-      throw error
-    }
-
-    // Sort by the latest version's created_at
-    const sortedData = (data ?? [])
-      .map((pkg: any) => {
-        const latestVersionDate =
-          pkg.package_versions?.[0]?.created_at ?? pkg.created_at
-        return { ...pkg, _lastUpdated: latestVersionDate }
-      })
-      .sort(
-        (a: any, b: any) =>
-          new Date(b._lastUpdated).getTime() -
-          new Date(a._lastUpdated).getTime()
-      )
-      .map(({ _lastUpdated, package_versions, ...pkg }: any) => pkg)
-
-    // Apply pagination
-    const paginatedData = sortedData.slice(from, to + 1)
-
-    return {
-      data: paginatedData as AllPackagesResponse,
-      count: count ?? 0,
-    }
-  }
-
   // newest or oldest - simple query on packages table
   let query = supabase
     .from('packages')
@@ -190,9 +144,8 @@ function sortPackages(
           new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
       )
     case 'popular':
-    case 'updated':
     default:
-      // For popular and updated, preserve the order from the query
+      // For popular, preserve the order from the query
       return packages
   }
 }

@@ -1,4 +1,4 @@
-import { ArrowUpIcon, ChevronDownIcon } from '@heroicons/react/20/solid'
+import { ArrowUpIcon, ChevronDownIcon, BarsArrowDownIcon } from '@heroicons/react/20/solid'
 import { QueryClient, dehydrate } from '@tanstack/react-query'
 import { GetServerSideProps } from 'next'
 import Head from 'next/head'
@@ -26,7 +26,6 @@ import { useDebounce, useIntersectionObserver } from '~/lib/utils'
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: 'popular', label: 'Most Popular' },
-  { value: 'updated', label: 'Recently Updated' },
   { value: 'newest', label: 'Newest' },
   { value: 'oldest', label: 'Oldest' },
 ]
@@ -115,8 +114,16 @@ const ExtensionsPage: NextPageWithLayout = () => {
     }
   }, [isIntersecting, hasNextPage, isFetchingNextPage, fetchNextPage])
 
-  // Flatten all pages into single array
-  const packages = data?.pages.flatMap((page) => page.data) ?? []
+  // Flatten all pages into single array and deduplicate by id
+  const packagesMap = new Map()
+  data?.pages.forEach((page) => {
+    page.data.forEach((pkg: any) => {
+      if (!packagesMap.has(pkg.id)) {
+        packagesMap.set(pkg.id, pkg)
+      }
+    })
+  })
+  const packages = Array.from(packagesMap.values())
   const totalCount = data?.pages?.[0]?.count ?? 0
 
   const handleSortChange = (newSort: SortOption) => {
@@ -152,6 +159,7 @@ const ExtensionsPage: NextPageWithLayout = () => {
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" className="w-full sm:w-auto">
+                  <BarsArrowDownIcon className="mr-2 h-4 w-4" />
                   {currentSortLabel}
                   <ChevronDownIcon className="ml-2 h-4 w-4" />
                 </Button>
